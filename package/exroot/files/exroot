@@ -31,18 +31,23 @@ PART="${DISK}1"
 # Refuse to touch a disk that currently backs a mounted filesystem or swap.
 while read -r source mountpoint rest; do
     case "$source" in
-        "$DISK"[0-9]*) fail "$source is mounted at $mountpoint." ;;
+        "$DISK"|"$DISK"[0-9]*) fail "$source is mounted at $mountpoint." ;;
     esac
 done < /proc/mounts
 
 while read -r swapdev rest; do
     case "$swapdev" in
-        "$DISK"[0-9]*) fail "$swapdev is active swap." ;;
+        "$DISK"|"$DISK"[0-9]*) fail "$swapdev is active swap." ;;
     esac
 done < /proc/swaps
 
 OVERLAY_SOURCE="$(awk '$2 == "/overlay" { print $1; exit }' /proc/mounts)"
 [ -n "$OVERLAY_SOURCE" ] || fail "Cannot identify the current /overlay device."
+case "$OVERLAY_SOURCE" in
+    /dev/*) ;;
+    *) fail "Unexpected /overlay source: $OVERLAY_SOURCE" ;;
+esac
+[ -d /mnt ] || fail "/mnt directory is missing."
 case "$OVERLAY_SOURCE" in
     "$DISK"[0-9]*) fail "$DISK currently backs /overlay; refusing to erase the active extroot." ;;
 esac
