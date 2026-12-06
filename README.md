@@ -1,35 +1,34 @@
 # Extroot
 
-Convert the original USB extroot setup script into an installable APK package for OpenWrt 25.12+.
+A guarded USB extroot setup utility packaged as an architecture-independent APK for OpenWrt 25.12+.
 
 ## Package
 
-The package installs the `exroot` command and declares the required USB, ext4, block-mount, and partitioning packages as dependencies.
+- Package: `exroot`
+- Version: `1.1.0-r1`
+- Build target: OpenWrt 25.12.6, `ath79/generic`
+- Installed command: `/usr/sbin/exroot`
 
-Installing the APK does **not** repartition or format the USB drive. Run the command manually only when you intend to configure extroot:
+Installing the APK only installs the command and its declared dependencies. It does **not** partition, format, or modify any drive.
+
+## Usage
+
+Run as root:
 
 ```sh
 exroot
 ```
 
-## Important warning
+The default target is `/dev/sda`. An alternate whole-disk device can be supplied, for example `exroot /dev/sdb`. The command accepts only whole-disk names of the form `/dev/sdX`.
 
-Running `exroot` repartitions `/dev/sda` using GPT and formats `/dev/sda1` as ext4. **All existing partitions and data on /dev/sda will be destroyed.** Do not run it on a USB drive currently used as extroot.
+Before making changes, it checks that the target exists, is not mounted or active swap, and is not currently backing `/overlay`. It then displays a destructive-operation warning and requires the exact confirmation `ERASE`.
 
-## Install
+**DANGER:** After confirmation, the selected disk's partition table is replaced with GPT and its first partition is formatted as ext4. All existing data on that disk is destroyed. Verify the selected device before confirming.
 
-Download the APK from the [latest GitHub Release](https://github.com/mfranjbar/Extroot/releases/latest), then install:
+## Build and validation
 
-```sh
-apk add --allow-untrusted ./exroot_1.0.0-r1.apk
-```
+GitHub Actions builds the APK with the OpenWrt 25.12.6 SDK for `ath79/generic`. The workflow also performs a shell syntax check. The APK is built and inspected as an artifact; it is not installed on a router as part of testing.
 
-The package is architecture-independent; runtime dependencies are resolved from the router's configured OpenWrt repositories.
+## Source and license
 
-## Build target
-
-GitHub Actions builds for OpenWrt 25.12.6, target `ath79/generic`.
-
-## Original script
-
-Based on the original project by [AmirHossein Choghaei](https://github.com/amirhosseinchoghaei/Increase-openwrt-disk-space).
+The extroot procedure is derived from the original project by [AmirHossein Choghaei](https://github.com/amirhosseinchoghaei/Increase-openwrt-disk-space). The original GPL-3.0 license is retained. The current script adds validation, explicit confirmation, error handling, and safer sequencing.
