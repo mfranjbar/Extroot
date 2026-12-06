@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=exroot
-PKG_VERSION:=1.1.0
+PKG_VERSION:=1.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=mfranjbar
@@ -12,14 +12,14 @@ include $(INCLUDE_DIR)/package.mk
 define Package/exroot
   SECTION:=utils
   CATEGORY:=Utilities
-  TITLE:=Guarded USB extroot setup utility
-  DEPENDS:=+kmod-usb-storage +kmod-usb-storage-uas +block-mount +kmod-fs-ext4 +e2fsprogs +parted
+  TITLE:=Generic guarded USB extroot setup utility
+  DEPENDS:=+kmod-usb-storage +kmod-usb-storage-uas +block-mount +kmod-fs-ext4 +e2fsprogs +parted +blockdev
 endef
 
 define Package/exroot/description
-  Installs the exroot command for configuring USB extroot on OpenWrt.
-  The command is run manually and requires explicit confirmation before
-  repartitioning the selected USB disk.
+  Generic manually-confirmed USB extroot setup for OpenWrt 25.12+.
+  Supports common USB block-device naming schemes and is not tied to
+  one router model or CPU architecture.
 endef
 
 define Build/Compile
