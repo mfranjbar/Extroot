@@ -1,15 +1,16 @@
 # Extroot
 
-A guarded USB extroot setup utility packaged as an architecture-independent APK for OpenWrt 25.12+.
+A generic, architecture-independent USB extroot utility for OpenWrt 25.12+.
 
 ## Package
 
 - Package: `exroot`
-- Version: `1.1.0-r1`
-- Build target: OpenWrt 25.12.6, `ath79/generic`
+- Version: `1.2.0-r1`
+- Package architecture: `all`
 - Installed command: `/usr/sbin/exroot`
+- Not tied to a specific router, device profile, or CPU architecture
 
-Installing the APK only installs the command and its declared dependencies. It does **not** partition, format, or modify any drive.
+Installing the APK only installs the command and its dependencies. It does not modify any disk.
 
 ## Usage
 
@@ -19,16 +20,26 @@ Run as root:
 exroot
 ```
 
-The default target is `/dev/sda`. An alternate whole-disk device can be supplied, for example `exroot /dev/sdb`. The command accepts only whole-disk names of the form `/dev/sdX`.
+If exactly one USB disk is detected, it is selected automatically. If multiple USB disks are connected, specify the intended whole disk:
 
-Before making changes, it checks that the target exists, is not mounted or active swap, and is not currently backing `/overlay`. It then displays a destructive-operation warning and requires the exact confirmation `ERASE`.
+```sh
+exroot /dev/sda
+```
 
-**DANGER:** After confirmation, the selected disk's partition table is replaced with GPT and its first partition is formatted as ext4. All existing data on that disk is destroyed. Verify the selected device before confirming.
+The utility checks that the selected device is detected through USB sysfs, is not mounted, is not active swap, and is not backing the current `/overlay`. It supports common `/dev/sdX`, `/dev/mmcblk…`, and `/dev/nvme…` partition naming conventions when the device is actually connected through USB.
+
+Before formatting, it displays the selected disk and requires the exact confirmation `ERASE /dev/DEVICE`.
+
+**DANGER:** After confirmation, the selected disk's partition table is replaced with GPT and its first partition is formatted as ext4. Every existing partition and all data on that disk are destroyed. Never run this on a disk containing data you need.
+
+## Design
+
+The implementation follows the generic extroot approach used by [attila-lendvai/openwrt-auto-extroot](https://github.com/attila-lendvai/openwrt-auto-extroot), but deliberately does not run automatically during boot and does not format a drive without an explicit interactive confirmation. Router-specific LED mappings, device profiles, and fixed `/dev/sda` assumptions are not used.
 
 ## Build and validation
 
-GitHub Actions builds the APK with the OpenWrt 25.12.6 SDK for `ath79/generic`. The workflow also performs a shell syntax check. The APK is built and inspected as an artifact; it is not installed on a router as part of testing.
+GitHub Actions builds the architecture-independent APK against multiple OpenWrt 25.12.6 SDK targets (ath79, ramips, mediatek, and x86) and runs shell syntax checks. The workflow does not install the package on a physical router.
 
-## Source and license
+## License
 
-The extroot procedure is derived from the original project by [AmirHossein Choghaei](https://github.com/amirhosseinchoghaei/Increase-openwrt-disk-space). The original GPL-3.0 license is retained. The current script adds validation, explicit confirmation, error handling, and safer sequencing.
+GPL-3.0-or-later.
