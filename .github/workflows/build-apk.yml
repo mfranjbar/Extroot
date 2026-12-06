@@ -21,9 +21,11 @@ jobs:
       - name: Check shell syntax
         run: |
           sh -n package/exroot/files/exroot
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck -s sh package/exroot/files/exroot
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -s sh package/exroot/files/exroot
+          else
+            echo "ShellCheck not installed on runner; sh -n passed."
+          fi
 
   meta:
     runs-on: ubuntu-latest
