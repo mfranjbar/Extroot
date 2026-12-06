@@ -1,64 +1,101 @@
 #!/bin/sh
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-MAGENTA='\033[0;35m'
-CYAN='\033[0;36m'
-GRAY='\033[0;37m'
-NC='\033[0m'
+# exroot - guarded USB extroot setup for OpenWrt 25.12+
+# Original procedure by AmirHossein Choghaei; safety checks and packaging
+# integration by mfranjbar. GPL-3.0-or-later.
 
-echo "Running as root..."
-sleep 2
-clear
+set -eu
 
-### Update Packages ###
-apk update
-sleep 2
+fail() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
 
-### Install USB and extroot packages ###
-apk add kmod-usb-storage
-sleep 2
-apk add kmod-usb-storage-uas
-sleep 2
-apk add usbutils
-sleep 2
-apk add block-mount kmod-fs-ext4 e2fsprogs parted
-sleep 2
+[ "$(id -u)" -eq 0 ] || fail "Run this command as root."
 
-parted -s /dev/sda -- mklabel gpt mkpart extroot 2048s -2048s
-sleep 2
+DISK="${1:-/dev/sda}"
+case "$DISK" in
+    /dev/sd[a-z]) ;;
+    *) fail "Use a whole USB disk such as /dev/sda (not a partition)." ;;
+esac
 
-### Configuring rootfs_data ###
-DEVICE="$(sed -n -e "/\\s\\/overlay\\s.*$/s///p" /etc/mtab)"
+[ -b "$DISK" ] || fail "Block device $DISK does not exist."
+[ -d /overlay ] || fail "/overlay is not available."
+[ -x "$(command -v parted 2>/dev/null || true)" ] || fail "parted is missing."
+[ -x "$(command -v mkfs.ext4 2>/dev/null || true)" ] || fail "mkfs.ext4 is missing."
+[ -x "$(command -v block 2>/dev/null || true)" ] || fail "block-mount (block) is missing."
+[ -x "$(command -v uci 2>/dev/null || true)" ] || fail "uci is missing."
+[ -x "$(command -v tar 2>/dev/null || true)" ] || fail "tar is missing."
 
-uci -q delete fstab.rwm
-uci set fstab.rwm="mount"
-uci set fstab.rwm.device="${DEVICE}"
-uci set fstab.rwm.target="/rwm"
+PART="${DISK}1"
+
+# Refuse to touch a disk that currently backs a mounted filesystem or swap.
+while read -r source mountpoint rest; do
+    case "$source" in
+        "$DISK"[0-9]*) fail "$source is mounted at $mountpoint." ;;
+    esac
+done < /proc/mounts
+
+while read -r swapdev rest; do
+    case "$swapdev" in
+        "$DISK"[0-9]*) fail "$swapdev is active swap." ;;
+    esac
+done < /proc/swaps
+
+OVERLAY_SOURCE="$(awk '$2 == "/overlay" { print $1; exit }' /proc/mounts)"
+[ -n "$OVERLAY_SOURCE" ] || fail "Cannot identify the current /overlay device."
+case "$OVERLAY_SOURCE" in
+    "$DISK"[0-9]*) fail "$DISK currently backs /overlay; refusing to erase the active extroot." ;;
+esac
+
+if awk '$2 == "/mnt" { found=1 } END { exit !found }' /proc/mounts; then
+    fail "/mnt is already mounted."
+fi
+
+echo
+echo "WARNING: ALL PARTITIONS AND DATA ON $DISK WILL BE DESTROYED."
+echo "The current /overlay source is: $OVERLAY_SOURCE"
+printf 'Type ERASE to continue: '
+read -r answer
+[ "$answer" = "ERASE" ] || fail "Cancelled."
+
+echo "Creating GPT partition table on $DISK..."
+parted -s "$DISK" -- mklabel gpt mkpart extroot 2048s -2048s
+
+i=0
+while [ ! -b "$PART" ] && [ "$i" -lt 10 ]; do
+    sleep 1
+    i=$((i + 1))
+done
+[ -b "$PART" ] || fail "Partition $PART did not appear after partitioning."
+
+echo "Creating ext4 filesystem..."
+mkfs.ext4 -F -L extroot "$PART"
+
+UUID="$(block info "$PART" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')"
+[ -n "$UUID" ] || fail "Could not read the new filesystem UUID."
+
+echo "Copying current overlay to the USB drive..."
+mount "$PART" /mnt
+tar -C /overlay -cf /mnt/.exroot-overlay.tar .
+tar -C /mnt -xf /mnt/.exroot-overlay.tar
+rm -f /mnt/.exroot-overlay.tar
+umount /mnt
+
+echo "Writing extroot configuration..."
+uci -q delete fstab.rwm || :
+uci set fstab.rwm='mount'
+uci set fstab.rwm.device="$OVERLAY_SOURCE"
+uci set fstab.rwm.target='/rwm'
+
+uci -q delete fstab.overlay || :
+uci set fstab.overlay='mount'
+uci set fstab.overlay.uuid="$UUID"
+uci set fstab.overlay.target='/overlay'
+uci set fstab.overlay.fstype='ext4'
+uci set fstab.overlay.enabled='1'
 uci commit fstab
-sleep 2
 
-### Configuring extroot ###
-DEVICE="/dev/sda1"
-mkfs.ext4 -L extroot "${DEVICE}"
-sleep 5
-
-eval "$(block info "${DEVICE}" | grep -o -e "UUID=\\S*")"
-
-uci -q delete fstab.overlay
-uci set fstab.overlay="mount"
-uci set fstab.overlay.uuid="${UUID}"
-uci set fstab.overlay.target="/overlay"
-uci commit fstab
-sleep 2
-
-### Transferring data ###
-mount "${DEVICE}" /mnt
-sleep 2
-tar -C /overlay -cvf - . | tar -C /mnt -xf -
-
-echo -e "${GREEN}Done ! Your Router Will Be reboot After 5 Seconds ... ${NC}"
-echo "Powered By AmirHossein Choghaei"
+sync
+echo "Extroot configuration completed. Rebooting in 5 seconds..."
 sleep 5
 reboot
