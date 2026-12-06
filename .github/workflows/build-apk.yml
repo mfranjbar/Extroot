@@ -46,12 +46,16 @@ jobs:
         include:
           - target: ath79
             subtarget: generic
+            publish: true
           - target: ramips
             subtarget: mt7621
+            publish: false
           - target: mediatek
             subtarget: filogic
+            publish: false
           - target: x86
             subtarget: "64"
+            publish: false
     steps:
       - uses: actions/checkout@v4
       - uses: nooblk-98/openwrt-package-compile-action@v1
@@ -61,7 +65,8 @@ jobs:
           sdk-version: "25.12.6"
           sdk-target: ${{ matrix.target }}
           sdk-subtarget: ${{ matrix.subtarget }}
-          artifact-name: exroot-${{ matrix.target }}-${{ matrix.subtarget }}-25.12.6
+          artifact-name: exroot-universal-25.12.6
+          upload-artifact: ${{ matrix.publish }}
 
   release:
     runs-on: ubuntu-latest
@@ -72,11 +77,11 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Verify APK artifacts
+      - name: Verify APK artifact
         run: |
           set -eu
           find release-files -type f -name '*.apk' -print
-          test "$(find release-files -type f -name '*.apk' | wc -l)" -ge 1
+          test "$(find release-files -type f -name '*.apk' | wc -l)" -eq 1
           sha256sum release-files/*.apk
       - uses: softprops/action-gh-release@v2
         with:
