@@ -1,4 +1,4 @@
-name: Build OpenWrt APK
+name: Build and verify OpenWrt APK
 
 on:
   workflow_dispatch:
@@ -7,12 +7,24 @@ on:
     paths:
       - "package/exroot/**"
       - "README.md"
+      - "LICENSE"
       - ".github/workflows/build-apk.yml"
 
 permissions:
   contents: write
 
 jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          sh -n package/exroot/files/exroot
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -s sh package/exroot/files/exroot
+          fi
+
   meta:
     runs-on: ubuntu-latest
     outputs:
@@ -27,7 +39,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    needs: meta
+    needs: source-check
     steps:
       - uses: actions/checkout@v4
       - uses: nooblk-98/openwrt-package-compile-action@v1
@@ -48,10 +60,16 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
+      - name: Verify APK artifact exists
+        run: |
+          set -eu
+          find release-files -type f -name '*.apk' -print
+          test "$(find release-files -type f -name '*.apk' | wc -l)" -eq 1
+          sha256sum release-files/*.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.meta.outputs.release_tag }}
           name: exroot ${{ needs.meta.outputs.release_tag }}
-          files: release-files/*
+          files: release-files/*.apk
           fail_on_unmatched_files: true
           overwrite: true
