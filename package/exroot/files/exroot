@@ -15,7 +15,7 @@ command -v apk >/dev/null 2>&1 || fail "APK package manager is required."
 echo "Updating package indexes..."
 apk update || fail "apk update failed; check repository configuration and network access."
 echo "Installing USB and extroot prerequisites..."
-apk add kmod-usb2 kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
+apk add kmod-usb-chipidea2 kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
 for MOD in ehci-platform usb-storage ext4; do
     if command -v modprobe >/dev/null 2>&1; then modprobe "$MOD" 2>/dev/null || true; fi
 done
