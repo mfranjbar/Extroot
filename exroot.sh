@@ -30,8 +30,20 @@ echo "Installing USB utilities..."
 apk add usbutils || fail "Could not install usbutils."
 sleep 2
 
-echo "Installing extroot filesystem tools..."
-apk add block-mount kmod-fs-ext4 e2fsprogs parted || fail "Could not install extroot packages."
+echo "Installing block-mount..."
+apk add block-mount || fail "Could not install block-mount."
+sleep 2
+
+echo "Installing ext4 kernel driver..."
+apk add kmod-fs-ext4 || fail "Could not install kmod-fs-ext4."
+sleep 2
+
+echo "Installing ext4 filesystem tools..."
+apk add e2fsprogs || fail "Could not install e2fsprogs."
+sleep 2
+
+echo "Installing partitioning tools..."
+apk add parted || fail "Could not install parted."
 sleep 2
 
 # Let the kernel bind the newly installed USB mass-storage driver.
