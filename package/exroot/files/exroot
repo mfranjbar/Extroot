@@ -145,7 +145,11 @@ echo "Current /overlay source: $OVERLAY_SOURCE"
 echo "WARNING: ALL PARTITIONS AND DATA ON $DISK WILL BE DESTROYED."
 printf 'Continue and erase all data on %s? [y/N]: ' "$DISK"
 read -r ANSWER </dev/tty || fail "Cannot read confirmation from terminal."
-case "$ANSWER" in y|Y|yes|YES|Yes) ;; *) fail "Cancelled." ;; esac
+case "$ANSWER" in
+    y|Y) ;;
+    n|N|"") fail "Cancelled." ;;
+    *) echo "Please answer y or n."; exit 1 ;;
+esac
 
 echo "Creating GPT and one ext4 partition on $DISK..."
 parted -s "$DISK" mklabel gpt mkpart primary ext4 1MiB 100%
