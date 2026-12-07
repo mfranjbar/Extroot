@@ -10,6 +10,17 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || fail "Run as root."
 [ -r /proc/mounts ] && [ -r /proc/swaps ] || fail "Cannot inspect mounted filesystems."
 
+# Install the USB/extroot prerequisites on OpenWrt 25.12+ (APK).
+command -v apk >/dev/null 2>&1 || fail "APK package manager is required."
+echo "Updating package indexes..."
+apk update || fail "apk update failed; check repository configuration and network access."
+echo "Installing USB and extroot prerequisites..."
+apk add kmod-usb2 kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
+for MOD in ehci-platform usb-storage ext4; do
+    if command -v modprobe >/dev/null 2>&1; then modprobe "$MOD" 2>/dev/null || true; fi
+done
+sleep 3
+
 # Only select devices whose sysfs path identifies them as USB storage.
 is_usb_disk() {
     _name=$1
@@ -57,9 +68,9 @@ fi
 
 [ -b "$DISK" ] || fail "Block device $DISK does not exist."
 [ -d /overlay ] || fail "/overlay is not available."
-command -v parted >/dev/null 2>&1 || fail "parted is missing."
-command -v mkfs.ext4 >/dev/null 2>&1 || fail "mkfs.ext4 is missing."
-command -v block >/dev/null 2>&1 || fail "block-mount (block) is missing."
+command -v parted >/dev/null 2>&1 || fail "parted is still missing after package installation."
+command -v mkfs.ext4 >/dev/null 2>&1 || fail "mkfs.ext4 is still missing after package installation."
+command -v block >/dev/null 2>&1 || fail "block-mount is still missing after package installation."
 command -v blockdev >/dev/null 2>&1 || fail "blockdev is missing."
 command -v uci >/dev/null 2>&1 || fail "uci is missing."
 command -v tar >/dev/null 2>&1 || fail "tar is missing."
@@ -89,7 +100,7 @@ echo "USB disk selected: $DISK"
 echo "Current /overlay source: $OVERLAY_SOURCE"
 echo "WARNING: ALL PARTITIONS AND DATA ON $DISK WILL BE DESTROYED."
 printf 'Type exactly "ERASE %s" to continue: ' "$DISK"
-read -r ANSWER
+read -r ANSWER </dev/tty || fail "Cannot read confirmation from terminal."
 [ "$ANSWER" = "ERASE $DISK" ] || fail "Cancelled."
 
 echo "Creating GPT and one ext4 partition on $DISK..."
