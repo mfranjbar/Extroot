@@ -10,22 +10,37 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || fail "Run as root."
 [ -r /proc/mounts ] && [ -r /proc/swaps ] || fail "Cannot inspect mounted filesystems."
 
-# Install the USB/extroot prerequisites on OpenWrt 25.12+ (APK).
+# Install prerequisites in the same order as AmirHossein's original script,
+# replacing opkg with APK and retaining the original pauses between installs.
 command -v apk >/dev/null 2>&1 || fail "APK package manager is required."
+
 echo "Updating package indexes..."
 apk update || fail "apk update failed; check repository configuration and network access."
-echo "Installing USB and extroot prerequisites..."
-apk add kmod-usb-chipidea2 kmod-scsi-core kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
-# Load the USB mass-storage stack now (package autoload files normally run at boot).
+sleep 2
+
+echo "Installing USB storage driver..."
+apk add kmod-usb-storage || fail "Could not install kmod-usb-storage."
+sleep 2
+
+echo "Installing USB UAS driver..."
+apk add kmod-usb-storage-uas || fail "Could not install kmod-usb-storage-uas."
+sleep 2
+
+echo "Installing USB utilities..."
+apk add usbutils || fail "Could not install usbutils."
+sleep 2
+
+echo "Installing extroot filesystem tools..."
+apk add block-mount kmod-fs-ext4 e2fsprogs parted || fail "Could not install extroot packages."
+sleep 2
+
+# Let the kernel bind the newly installed USB mass-storage driver.
 if command -v modprobe >/dev/null 2>&1; then
-    modprobe usb-storage || fail "Could not load the USB mass-storage kernel module."
+    modprobe usb-storage || fail "Could not load usb-storage."
 elif [ -x /sbin/kmodloader ]; then
-    MODDIR="$(mktemp -d /tmp/exroot-modules.XXXXXX)" || fail "Cannot create temporary module list."
-    printf '%s\n' usb-storage > "$MODDIR/10-exroot"
-    /sbin/kmodloader "$MODDIR" || { rm -rf "$MODDIR"; fail "Could not load the USB mass-storage kernel module."; }
-    rm -rf "$MODDIR"
+    /sbin/kmodloader || fail "Could not load the OpenWrt kernel modules."
 else
-    fail "No OpenWrt kernel module loader is available."
+    fail "No kernel module loader is available."
 fi
 sleep 5
 
