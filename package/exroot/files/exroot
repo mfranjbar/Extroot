@@ -143,9 +143,9 @@ echo
 echo "USB disk selected: $DISK"
 echo "Current /overlay source: $OVERLAY_SOURCE"
 echo "WARNING: ALL PARTITIONS AND DATA ON $DISK WILL BE DESTROYED."
-printf 'Type exactly "ERASE %s" to continue: ' "$DISK"
+printf 'Continue and erase all data on %s? [y/N]: ' "$DISK"
 read -r ANSWER </dev/tty || fail "Cannot read confirmation from terminal."
-[ "$ANSWER" = "ERASE $DISK" ] || fail "Cancelled."
+case "$ANSWER" in y|Y|yes|YES|Yes) ;; *) fail "Cancelled." ;; esac
 
 echo "Creating GPT and one ext4 partition on $DISK..."
 parted -s "$DISK" mklabel gpt mkpart primary ext4 1MiB 100%
