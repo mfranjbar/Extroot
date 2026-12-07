@@ -1,0 +1,143 @@
+#!/bin/sh
+# exroot - generic, manually-confirmed USB extroot setup for OpenWrt 25.12+
+# Based on the generic extroot approach in attila-lendvai/openwrt-auto-extroot.
+# GPL-3.0-or-later.
+
+set -eu
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || fail "Run as root."
+[ -r /proc/mounts ] && [ -r /proc/swaps ] || fail "Cannot inspect mounted filesystems."
+
+# Only select devices whose sysfs path identifies them as USB storage.
+is_usb_disk() {
+    _name=$1
+    [ -b "/dev/$_name" ] || return 1
+    [ -e "/sys/block/$_name/device" ] || return 1
+    _path="$(readlink -f "/sys/block/$_name/device" 2>/dev/null || true)"
+    case "$_path" in */usb* ) return 0 ;; esac
+    return 1
+}
+
+if [ "$#" -gt 1 ]; then
+    fail "Usage: exroot [USB_DISK]"
+fi
+
+if [ "$#" -eq 1 ]; then
+    DISK=$1
+    case "$DISK" in /dev/*) ;; *) fail "Use a whole-disk path such as /dev/sda." ;; esac
+    BASE=${DISK#/dev/}
+    is_usb_disk "$BASE" || fail "$DISK is not detected as a USB disk."
+else
+    FOUND=""
+    COUNT=0
+    for SYSDEV in /sys/block/sd* /sys/block/mmcblk* /sys/block/nvme*; do
+        [ -e "$SYSDEV" ] || continue
+        BASE=${SYSDEV##*/}
+        if is_usb_disk "$BASE"; then
+            FOUND="/dev/$BASE"
+            COUNT=$((COUNT + 1))
+        fi
+    done
+    [ "$COUNT" -eq 1 ] || {
+        [ "$COUNT" -eq 0 ] && fail "No USB disk detected. Connect one or specify its whole-disk path."
+        fail "More than one USB disk detected. Specify the intended disk explicitly."
+    }
+    DISK=$FOUND
+    BASE=${DISK#/dev/}
+fi
+
+# Derive the first partition name for common Linux block-device families.
+if echo "$BASE" | grep -Eq '^(mmcblk[0-9]+|nvme[0-9]+n[0-9]+)$'; then
+    PART="${DISK}p1"
+else
+    PART="${DISK}1"
+fi
+
+[ -b "$DISK" ] || fail "Block device $DISK does not exist."
+[ -d /overlay ] || fail "/overlay is not available."
+command -v parted >/dev/null 2>&1 || fail "parted is missing."
+command -v mkfs.ext4 >/dev/null 2>&1 || fail "mkfs.ext4 is missing."
+command -v block >/dev/null 2>&1 || fail "block-mount (block) is missing."
+command -v blockdev >/dev/null 2>&1 || fail "blockdev is missing."
+command -v uci >/dev/null 2>&1 || fail "uci is missing."
+command -v tar >/dev/null 2>&1 || fail "tar is missing."
+
+# Refuse disks with any mounted partition or active swap.
+while read -r SOURCE MOUNTPOINT REST; do
+    case "$SOURCE" in "$DISK"|"$DISK"[0-9]*|"$DISK"p[0-9]*) fail "$SOURCE is mounted at $MOUNTPOINT." ;; esac
+done < /proc/mounts
+
+while read -r SWAPDEV REST; do
+    case "$SWAPDEV" in "$DISK"|"$DISK"[0-9]*|"$DISK"p[0-9]*) fail "$SWAPDEV is active swap." ;; esac
+done < /proc/swaps
+
+OVERLAY_SOURCE="$(awk '$2 == "/overlay" { print $1; exit }' /proc/mounts)"
+[ -n "$OVERLAY_SOURCE" ] || fail "Cannot identify the current /overlay source."
+case "$OVERLAY_SOURCE" in
+    "$DISK"|"$DISK"[0-9]*|"$DISK"p[0-9]*) fail "$DISK currently backs /overlay; refusing to erase it." ;;
+esac
+
+[ -d /mnt ] || fail "/mnt directory is missing."
+if awk '$2 == "/mnt" { found=1 } END { exit !found }' /proc/mounts; then
+    fail "/mnt is already mounted."
+fi
+
+echo
+echo "USB disk selected: $DISK"
+echo "Current /overlay source: $OVERLAY_SOURCE"
+echo "WARNING: ALL PARTITIONS AND DATA ON $DISK WILL BE DESTROYED."
+printf 'Type exactly "ERASE %s" to continue: ' "$DISK"
+read -r ANSWER
+[ "$ANSWER" = "ERASE $DISK" ] || fail "Cancelled."
+
+echo "Creating GPT and one ext4 partition on $DISK..."
+parted -s "$DISK" mklabel gpt mkpart primary ext4 1MiB 100%
+blockdev --rereadpt "$DISK" 2>/dev/null || true
+
+i=0
+while [ ! -b "$PART" ] && [ "$i" -lt 15 ]; do
+    sleep 1
+    i=$((i + 1))
+done
+[ -b "$PART" ] || fail "Partition $PART did not appear."
+
+echo "Creating ext4 filesystem..."
+mkfs.ext4 -F -L extroot "$PART"
+
+UUID="$(block info "$PART" | sed -n 's/.*UUID="\([^"]*\)".*/\1/p')"
+[ -n "$UUID" ] || fail "Could not read the new filesystem UUID."
+
+echo "Copying the current overlay..."
+mount "$PART" /mnt
+tar -C /overlay -cf /mnt/.exroot-overlay.tar .
+tar -C /mnt -xf /mnt/.exroot-overlay.tar
+rm -f /mnt/.exroot-overlay.tar
+sync
+umount /mnt
+
+echo "Configuring extroot..."
+uci -q delete fstab.rwm || true
+case "$OVERLAY_SOURCE" in
+    /dev/*)
+        uci set fstab.rwm='mount'
+        uci set fstab.rwm.device="$OVERLAY_SOURCE"
+        uci set fstab.rwm.target='/rwm'
+        ;;
+esac
+
+uci -q delete fstab.extroot || true
+uci set fstab.extroot='mount'
+uci set fstab.extroot.uuid="$UUID"
+uci set fstab.extroot.target='/overlay'
+uci set fstab.extroot.fstype='ext4'
+uci set fstab.extroot.enabled='1'
+uci set fstab.@global[0].delay_root='15'
+uci set fstab.@global[0].check_fs='0'
+uci commit fstab
+
+sync
+echo "Extroot configuration completed. Rebooting in 5 seconds..."
+sleep 5
+reboot
