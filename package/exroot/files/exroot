@@ -116,7 +116,6 @@ fi
 command -v parted >/dev/null 2>&1 || fail "parted is still missing after package installation."
 command -v mkfs.ext4 >/dev/null 2>&1 || fail "mkfs.ext4 is still missing after package installation."
 command -v block >/dev/null 2>&1 || fail "block-mount is still missing after package installation."
-command -v blockdev >/dev/null 2>&1 || fail "blockdev is missing."
 command -v uci >/dev/null 2>&1 || fail "uci is missing."
 command -v tar >/dev/null 2>&1 || fail "tar is missing."
 
@@ -150,7 +149,6 @@ read -r ANSWER </dev/tty || fail "Cannot read confirmation from terminal."
 
 echo "Creating GPT and one ext4 partition on $DISK..."
 parted -s "$DISK" mklabel gpt mkpart primary ext4 1MiB 100%
-blockdev --rereadpt "$DISK" 2>/dev/null || true
 
 i=0
 while [ ! -b "$PART" ] && [ "$i" -lt 15 ]; do
