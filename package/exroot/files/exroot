@@ -15,11 +15,19 @@ command -v apk >/dev/null 2>&1 || fail "APK package manager is required."
 echo "Updating package indexes..."
 apk update || fail "apk update failed; check repository configuration and network access."
 echo "Installing USB and extroot prerequisites..."
-apk add kmod-usb-chipidea2 kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
-for MOD in ehci-platform usb-storage ext4; do
-    if command -v modprobe >/dev/null 2>&1; then modprobe "$MOD" 2>/dev/null || true; fi
-done
-sleep 3
+apk add kmod-usb-chipidea2 kmod-scsi-core kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 block-mount e2fsprogs parted || fail "Could not install all required packages."
+# Load the USB mass-storage stack now (package autoload files normally run at boot).
+if command -v modprobe >/dev/null 2>&1; then
+    modprobe usb-storage || fail "Could not load the USB mass-storage kernel module."
+elif [ -x /sbin/kmodloader ]; then
+    MODDIR="$(mktemp -d /tmp/exroot-modules.XXXXXX)" || fail "Cannot create temporary module list."
+    printf '%s\\n' usb-storage > "$MODDIR/10-exroot"
+    /sbin/kmodloader "$MODDIR" || { rm -rf "$MODDIR"; fail "Could not load the USB mass-storage kernel module."; }
+    rm -rf "$MODDIR"
+else
+    fail "No OpenWrt kernel module loader is available."
+fi
+sleep 5
 
 # Only select devices whose sysfs path identifies them as USB storage.
 is_usb_disk() {
@@ -51,6 +59,16 @@ else
             COUNT=$((COUNT + 1))
         fi
     done
+    if [ "$COUNT" -eq 0 ]; then
+        echo "USB device tree:"
+        for USBDEV in /sys/bus/usb/devices/*; do
+            [ -e "$USBDEV" ] || continue
+            echo "$USBDEV"
+        done
+        echo "Loaded storage modules:"
+        lsmod 2>/dev/null | grep -E 'usb_storage|scsi_mod|sd_mod' || true
+        dmesg 2>/dev/null | grep -Ei 'usb|scsi|storage|sd[a-z]' | tail -30 || true
+    fi
     [ "$COUNT" -eq 1 ] || {
         [ "$COUNT" -eq 0 ] && fail "No USB disk detected. Connect one or specify its whole-disk path."
         fail "More than one USB disk detected. Specify the intended disk explicitly."
