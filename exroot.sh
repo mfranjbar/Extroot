@@ -21,7 +21,7 @@ if command -v modprobe >/dev/null 2>&1; then
     modprobe usb-storage || fail "Could not load the USB mass-storage kernel module."
 elif [ -x /sbin/kmodloader ]; then
     MODDIR="$(mktemp -d /tmp/exroot-modules.XXXXXX)" || fail "Cannot create temporary module list."
-    printf '%s\\n' usb-storage > "$MODDIR/10-exroot"
+    printf '%s\n' usb-storage > "$MODDIR/10-exroot"
     /sbin/kmodloader "$MODDIR" || { rm -rf "$MODDIR"; fail "Could not load the USB mass-storage kernel module."; }
     rm -rf "$MODDIR"
 else
