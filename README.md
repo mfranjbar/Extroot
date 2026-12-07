@@ -7,7 +7,7 @@ A generic, architecture-independent USB extroot utility for OpenWrt 25.12+.
 On the router, run as root:
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/mfranjbar/Extroot/main/exroot.sh | sh
+wget -qO- "https://raw.githubusercontent.com/mfranjbar/Extroot/main/exroot.sh?v=a50fb072" | sh
 ```
 
 This streams the script directly to the shell without saving it as a file or installing the exroot APK. The script first updates APK indexes and installs the required USB/extroot packages, then detects the USB disk. The repository must be public for unauthenticated raw access.
